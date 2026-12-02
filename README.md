@@ -59,6 +59,53 @@ The flowchart tracks the key CRDs and services involved: template authors mainta
 - The generator sanitizes the template names, emits each manifest as `workloadtemplate_<name>.yaml`, and writes `manifests/kustomization.yaml` so installers can apply the entire catalog with a single `kustomize build`.
 - Keep the `manifests/` directory checked in so operators can deploy the exact `WorkloadTemplate` catalog that matches the CUE source. Re-running the generator before pushing keeps the checked-in YAML and CUE in sync and prevents drift between the API-facing objects and their construction logic.
 
+## pyroute2 CNI NetworkPolicies
+
+The `pyroute2-cni` template accepts an optional `spec.input.networkPolicies`
+array of standard Kubernetes NetworkPolicy objects. The default is `[]`; the
+template does not supply a baseline policy or restrict policies to the features
+currently enforced by pyroute2-cni.
+
+```yaml
+networkPolicies:
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: default-deny-ingress
+      namespace: applications
+    spec:
+      podSelector: {}
+      policyTypes:
+        - Ingress
+      ingress: []
+```
+
+`apiVersion` and `kind` may be omitted; the template supplies the values above.
+Each policy must supply `metadata.name`, `metadata.namespace`, and `spec`.
+An omitted `spec.podSelector` renders as `{}` (all pods in that namespace).
+Labels, annotations, and standard ingress/egress
+rules are passed through. Namespaces must already exist in the workload cluster;
+the template neither creates them nor replaces policy namespaces with the CNI's
+`spec.targetNamespace`.
+
+Reconciliation uses three management-cluster Flux Kustomizations, explicitly
+ordered by `dependsOn`:
+
+```text
+<workload>-crds → <workload>-release → <workload>-config
+```
+
+The release stage waits for its resources to become ready before configuration
+is applied. Policies are rendered into a separate `<workload>-config` Worktree
+and applied using `<cluster>-kubeconfig`, not to the management cluster. This
+configuration source is separate from the upstream pyroute2 GitRepository.
+The configuration stage remains present even for an empty array so Flux can
+prune previously managed policies when they are removed.
+
+Policy selection and actual enforcement remain the responsibility of the
+caller and the installed CNI. Acceptance of a policy does not imply that the
+installed pyroute2-cni version supports all its features.
+
 ## ExternalDNS (RFC 2136)
 
 The `external-dns-rfc2136` template installs the upstream ExternalDNS Helm chart

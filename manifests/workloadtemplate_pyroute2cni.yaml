@@ -20,15 +20,18 @@ spec:
   source: |
     package template
 
+    import "encoding/yaml"
+
     #Input: {
       url: string & =~"^(http?s|ssh)://.*$" | *"https://github.com/svinota/pyroute2-cni.git"
       ref: #Ref | *{
         branch: "main"
       }
-      pathCRDs:          string | *"./kubernetes/crds/0.3"
-      pathRelease:       string | *"./kubernetes/releases/dev"
-      interval:          string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"5m"
-      timeout?:          string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"60s"
+      pathCRDs:    string | *"./kubernetes/crds/0.3"
+      pathRelease: string | *"./kubernetes/releases/dev"
+      interval:    string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"5m"
+      timeout?:    string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"60s"
+      networkPolicies: [...#NetworkPolicy] | *[]
       recurseSubmodules: bool | *false
       provider:          "generic" | "azure" | "github" | *"generic"
       sparseCheckout?: [...string]
@@ -46,6 +49,19 @@ spec:
       name: string
     } | {
       commit: string
+    }
+    #NetworkPolicy: {
+      TYPEMETA.#x
+      metadata?: OBJECTMETA.#x        @go(ObjectMeta) @protobuf(1,bytes,opt)
+      spec?:     NETWORKPOLICYSPEC.#x @go(Spec) @protobuf(2,bytes,opt)
+    } & {
+      apiVersion: "networking.k8s.io/v1"
+      kind:       "NetworkPolicy"
+      metadata: {
+        name:      !=""
+        namespace: !=""
+      }
+      spec!: NETWORKPOLICYSPEC.#x
     }
     #cluster: {
       TYPEMETA.#x
@@ -180,10 +196,61 @@ spec:
         kubeConfig: secretRef: name: #cluster.metadata.name + "-kubeconfig"
         prune:         true
         path:          #workload.spec.input.pathRelease
+        wait:          true
         retryInterval: "1m"
         sourceRef: {
           kind: gitRepository.kind
           name: gitRepository.metadata.name
+        }
+      }
+    }
+    _configKustomization: KUSTOMIZATION_1.#x & {
+      apiVersion: KUSTOMIZATIONVERSION.#x
+      kind:       KUSTOMIZATIONKIND_1.#x
+      resources: [
+        for i, policy in #workload.spec.input.networkPolicies {
+          "networkpolicy-\(i).yaml"
+        }]
+    }
+    worktree: WORKTREE.#x & {
+      apiVersion: "dockyards.io/v1alpha3"
+      kind:       WORKTREEKIND.#x
+      metadata: {
+        name:      #workload.metadata.name + "-config"
+        namespace: #workload.metadata.namespace
+      }
+      spec: files: {
+        "kustomization.yaml": '\(yaml.Marshal(_configKustomization))'
+        for i, policy in #workload.spec.input.networkPolicies {
+          "networkpolicy-\(i).yaml": '\(yaml.Marshal(policy))'
+        }
+      }
+    }
+    configKustomization: KUSTOMIZATION.#x & {
+      apiVersion: "kustomize.toolkit.fluxcd.io/v1"
+      kind:       KUSTOMIZATIONKIND.#x
+      metadata: {
+        name:      #workload.metadata.name + "-config"
+        namespace: #workload.metadata.namespace
+      }
+      spec: {
+        dependsOn: [{
+          name:      releaseKustomization.metadata.name
+          namespace: releaseKustomization.metadata.namespace
+        }]
+        interval: #workload.spec.input.interval
+        if #workload.spec.input.timeout != _|_ // explicit error (_|_ literal) in source
+        {
+          timeout: #workload.spec.input.timeout
+        }
+        kubeConfig: secretRef: name: #cluster.metadata.name + "-kubeconfig"
+        prune:         true
+        wait:          true
+        path:          "."
+        retryInterval: "1m"
+        sourceRef: {
+          kind: GITREPOSITORYKIND.#x
+          name: worktree.metadata.name
         }
       }
     }
@@ -271,6 +338,97 @@ spec:
     //cue:path: "k8s.io/apimachinery/pkg/apis/meta/v1".#FieldsV1
     let FIELDSV1 = {
       #x: _
+    }
+
+    //cue:path: "k8s.io/api/networking/v1".#NetworkPolicySpec
+    let NETWORKPOLICYSPEC = {
+      #x: {
+        podSelector: LABELSELECTOR.#x @go(PodSelector) @protobuf(1,bytes,opt)
+        ingress?: [...NETWORKPOLICYINGRESSRULE.#x] @go(Ingress,[]NetworkPolicyIngressRule) @protobuf(2,bytes,rep)
+        egress?: [...NETWORKPOLICYEGRESSRULE.#x] @go(Egress,[]NetworkPolicyEgressRule) @protobuf(3,bytes,rep)
+        policyTypes?: [...POLICYTYPE.#x] @go(PolicyTypes,[]PolicyType) @protobuf(4,bytes,rep,casttype=PolicyType)
+      }
+    }
+
+    //cue:path: "k8s.io/apimachinery/pkg/apis/meta/v1".#LabelSelector
+    let LABELSELECTOR = {
+      #x: {
+        matchLabels?: {
+          [string]: string
+        } @go(MatchLabels,map[string]string) @protobuf(1,bytes,rep)
+        matchExpressions?: [...LABELSELECTORREQUIREMENT.#x] @go(MatchExpressions,[]LabelSelectorRequirement) @protobuf(2,bytes,rep)
+      }
+    }
+
+    //cue:path: "k8s.io/apimachinery/pkg/apis/meta/v1".#LabelSelectorRequirement
+    let LABELSELECTORREQUIREMENT = {
+      #x: {
+        key:      string                   @go(Key) @protobuf(1,bytes,opt)
+        operator: LABELSELECTOROPERATOR.#x @go(Operator) @protobuf(2,bytes,opt,casttype=LabelSelectorOperator)
+        values?: [...string] @go(Values,[]string) @protobuf(3,bytes,rep)
+      }
+    }
+
+    //cue:path: "k8s.io/apimachinery/pkg/apis/meta/v1".#LabelSelectorOperator
+    let LABELSELECTOROPERATOR = {
+      #x: string
+    }
+
+    //cue:path: "k8s.io/api/networking/v1".#NetworkPolicyIngressRule
+    let NETWORKPOLICYINGRESSRULE = {
+      #x: {
+        ports?: [...NETWORKPOLICYPORT.#x] @go(Ports,[]NetworkPolicyPort) @protobuf(1,bytes,rep)
+        from?: [...NETWORKPOLICYPEER.#x] @go(From,[]NetworkPolicyPeer) @protobuf(2,bytes,rep)
+      }
+    }
+
+    //cue:path: "k8s.io/api/networking/v1".#NetworkPolicyPort
+    let NETWORKPOLICYPORT = {
+      #x: {
+        protocol?: null | PROTOCOL.#x    @go(Protocol,*v1.Protocol) @protobuf(1,bytes,opt,casttype=k8s.io/api/core/v1.Protocol)
+        port?:     null | INTORSTRING.#x @go(Port,*intstr.IntOrString) @protobuf(2,bytes,opt)
+        endPort?:  null | int32          @go(EndPort,*int32) @protobuf(3,bytes,opt)
+      }
+    }
+
+    //cue:path: "k8s.io/api/core/v1".#Protocol
+    let PROTOCOL = {
+      #x: string
+    }
+
+    //cue:path: "k8s.io/apimachinery/pkg/util/intstr".#IntOrString
+    let INTORSTRING = {
+      #x: _
+    }
+
+    //cue:path: "k8s.io/api/networking/v1".#NetworkPolicyPeer
+    let NETWORKPOLICYPEER = {
+      #x: {
+        podSelector?:       null | LABELSELECTOR.#x @go(PodSelector,*metav1.LabelSelector) @protobuf(1,bytes,opt)
+        namespaceSelector?: null | LABELSELECTOR.#x @go(NamespaceSelector,*metav1.LabelSelector) @protobuf(2,bytes,opt)
+        ipBlock?:           null | IPBLOCK.#x       @go(IPBlock,*IPBlock) @protobuf(3,bytes,rep)
+      }
+    }
+
+    //cue:path: "k8s.io/api/networking/v1".#IPBlock
+    let IPBLOCK = {
+      #x: {
+        cidr: string @go(CIDR) @protobuf(1,bytes)
+        except?: [...string] @go(Except,[]string) @protobuf(2,bytes,rep)
+      }
+    }
+
+    //cue:path: "k8s.io/api/networking/v1".#NetworkPolicyEgressRule
+    let NETWORKPOLICYEGRESSRULE = {
+      #x: {
+        ports?: [...NETWORKPOLICYPORT.#x] @go(Ports,[]NetworkPolicyPort) @protobuf(1,bytes,rep)
+        to?: [...NETWORKPOLICYPEER.#x] @go(To,[]NetworkPolicyPeer) @protobuf(2,bytes,rep)
+      }
+    }
+
+    //cue:path: "k8s.io/api/networking/v1".#PolicyType
+    let POLICYTYPE = {
+      #x: string
     }
 
     //cue:path: "k8s.io/api/core/v1".#TypedLocalObjectReference
@@ -607,5 +765,392 @@ spec:
     //cue:path: "github.com/fluxcd/kustomize-controller/api/v1".#KustomizationKind
     let KUSTOMIZATIONKIND = {
       #x: "Kustomization"
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#Kustomization
+    let KUSTOMIZATION_1 = {
+      #x: {
+        TYPEMETA_1.#x
+        metadata?: null | OBJECTMETA_1.#x @go(MetaData,*ObjectMeta)
+        openapi?: {
+          [string]: string
+        } @go(OpenAPI,map[string]string)
+        namePrefix?: string @go(NamePrefix)
+        nameSuffix?: string @go(NameSuffix)
+        namespace?:  string @go(Namespace)
+        commonLabels?: {
+          [string]: string
+        } @go(CommonLabels,map[string]string)
+        labels?: [...LABEL.#x] @go(Labels,[]Label)
+        commonAnnotations?: {
+          [string]: string
+        } @go(CommonAnnotations,map[string]string)
+        patchesStrategicMerge?: [...PATCHSTRATEGICMERGE.#x] @go(PatchesStrategicMerge,[]PatchStrategicMerge)
+        patchesJson6902?: [...PATCH_1.#x] @go(PatchesJson6902,[]Patch)
+        patches?: [...PATCH_1.#x] @go(Patches,[]Patch)
+        images?: [...IMAGE_1.#x] @go(Images,[]Image)
+        imageTags?: [...IMAGE_1.#x] @go(ImageTags,[]Image)
+        replacements?: [...REPLACEMENTFIELD.#x] @go(Replacements,[]ReplacementField)
+        replicas?: [...REPLICA.#x] @go(Replicas,[]Replica)
+        vars?: [...VAR.#x] @go(Vars,[]Var)
+        sortOptions?: null | SORTOPTIONS.#x @go(SortOptions,*SortOptions)
+        resources?: [...string] @go(Resources,[]string)
+        components?: [...string] @go(Components,[]string)
+        crds?: [...string] @go(Crds,[]string)
+        bases?: [...string] @go(Bases,[]string)
+        configMapGenerator?: [...CONFIGMAPARGS.#x] @go(ConfigMapGenerator,[]ConfigMapArgs)
+        secretGenerator?: [...SECRETARGS.#x] @go(SecretGenerator,[]SecretArgs)
+        helmGlobals?: null | HELMGLOBALS.#x @go(HelmGlobals,*HelmGlobals)
+        helmCharts?: [...HELMCHART.#x] @go(HelmCharts,[]HelmChart)
+        helmChartInflationGenerator?: [...HELMCHARTARGS.#x] @go(HelmChartInflationGenerator,[]HelmChartArgs)
+        generatorOptions?: null | GENERATOROPTIONS.#x @go(GeneratorOptions,*GeneratorOptions)
+        configurations?: [...string] @go(Configurations,[]string)
+        generators?: [...string] @go(Generators,[]string)
+        transformers?: [...string] @go(Transformers,[]string)
+        validators?: [...string] @go(Validators,[]string)
+        buildMetadata?: [...string] @go(BuildMetadata,[]string)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#TypeMeta
+    let TYPEMETA_1 = {
+      #x: {
+        kind?:       string @go(Kind)
+        apiVersion?: string @go(APIVersion)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#ObjectMeta
+    let OBJECTMETA_1 = {
+      #x: {
+        name?:      string @go(Name)
+        namespace?: string @go(Namespace)
+        labels?: {
+          [string]: string
+        } @go(Labels,map[string]string)
+        annotations?: {
+          [string]: string
+        } @go(Annotations,map[string]string)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#Label
+    let LABEL = {
+      #x: {
+        pairs?: {
+          [string]: string
+        } @go(Pairs,map[string]string)
+        includeSelectors?: bool @go(IncludeSelectors)
+        includeTemplates?: bool @go(IncludeTemplates)
+        fields?: [...FIELDSPEC.#x] @go(FieldSpecs,[]FieldSpec)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#FieldSpec
+    let FIELDSPEC = {
+      #x: {
+        GVK.#x
+        path?:   string @go(Path)
+        create?: bool   @go(CreateIfNotPresent)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/kyaml/resid".#Gvk
+    let GVK = {
+      #x: {
+        group?:   string @go(Group)
+        version?: string @go(Version)
+        kind?:    string @go(Kind)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#PatchStrategicMerge
+    let PATCHSTRATEGICMERGE = {
+      #x: string
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#Patch
+    let PATCH_1 = {
+      #x: {
+        path?:   string               @go(Path)
+        patch?:  string               @go(Patch)
+        target?: null | SELECTOR_1.#x @go(Target,*Selector)
+        options?: {
+          [string]: bool
+        } @go(Options,map[string]bool)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#Selector
+    let SELECTOR_1 = {
+      #x: {
+        RESID.#x
+        annotationSelector?: string @go(AnnotationSelector)
+        labelSelector?:      string @go(LabelSelector)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/kyaml/resid".#ResId
+    let RESID = {
+      #x: {
+        GVK.#x
+        name?:      string @go(Name)
+        namespace?: string @go(Namespace)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#Image
+    let IMAGE_1 = {
+      #x: {
+        name?:      string @go(Name)
+        newName?:   string @go(NewName)
+        tagSuffix?: string @go(TagSuffix)
+        newTag?:    string @go(NewTag)
+        digest?:    string @go(Digest)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#ReplacementField
+    let REPLACEMENTFIELD = {
+      #x: {
+        REPLACEMENT.#x
+        path?: string @go(Path)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#Replacement
+    let REPLACEMENT = {
+      #x: {
+        source?: null | SOURCESELECTOR.#x @go(Source,*SourceSelector)
+        targets?: [...null | TARGETSELECTOR.#x] @go(Targets,[]*TargetSelector)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#SourceSelector
+    let SOURCESELECTOR = {
+      #x: {
+        RESID.#x
+        fieldPath?: string                 @go(FieldPath)
+        options?:   null | FIELDOPTIONS.#x @go(Options,*FieldOptions)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#FieldOptions
+    let FIELDOPTIONS = {
+      #x: {
+        delimiter?: string @go(Delimiter)
+        index?:     int    @go(Index)
+        encoding?:  string @go(Encoding)
+        create?:    bool   @go(Create)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#TargetSelector
+    let TARGETSELECTOR = {
+      #x: {
+        select?: null | SELECTOR_1.#x @go(Select,*Selector)
+        reject?: [...null | SELECTOR_1.#x] @go(Reject,[]*Selector)
+        fieldPaths?: [...string] @go(FieldPaths,[]string)
+        options?: null | FIELDOPTIONS.#x @go(Options,*FieldOptions)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#Replica
+    let REPLICA = {
+      #x: {
+        name?: string @go(Name)
+        count: int64  @go(Count)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#Var
+    let VAR = {
+      #x: {
+        name:      string           @go(Name)
+        objref:    TARGET.#x        @go(ObjRef)
+        fieldref?: FIELDSELECTOR.#x @go(FieldRef)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#Target
+    let TARGET = {
+      #x: {
+        GVK.#x
+        apiVersion?: string @go(APIVersion)
+        name:        string @go(Name)
+        namespace?:  string @go(Namespace)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#FieldSelector
+    let FIELDSELECTOR = {
+      #x: {
+        fieldPath?: string @go(FieldPath)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#SortOptions
+    let SORTOPTIONS = {
+      #x: {
+        order?:             SORTORDER.#x                @go(Order)
+        legacySortOptions?: null | LEGACYSORTOPTIONS.#x @go(LegacySortOptions,*LegacySortOptions)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#SortOrder
+    let SORTORDER = {
+      #x: string
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#LegacySortOptions
+    let LEGACYSORTOPTIONS = {
+      #x: {
+        orderFirst: [...string] @go(OrderFirst,[]string)
+        orderLast: [...string] @go(OrderLast,[]string)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#ConfigMapArgs
+    let CONFIGMAPARGS = {
+      #x: GENERATORARGS.#x
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#GeneratorArgs
+    let GENERATORARGS = {
+      #x: {
+        KVPAIRSOURCES.#x
+        namespace?: string                     @go(Namespace)
+        name?:      string                     @go(Name)
+        behavior?:  string                     @go(Behavior)
+        options?:   null | GENERATOROPTIONS.#x @go(Options,*GeneratorOptions)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#KvPairSources
+    let KVPAIRSOURCES = {
+      #x: {
+        literals?: [...string] @go(LiteralSources,[]string)
+        files?: [...string] @go(FileSources,[]string)
+        envs?: [...string] @go(EnvSources,[]string)
+        env?: string @go(EnvSource)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#GeneratorOptions
+    let GENERATOROPTIONS = {
+      #x: {
+        labels?: {
+          [string]: string
+        } @go(Labels,map[string]string)
+        annotations?: {
+          [string]: string
+        } @go(Annotations,map[string]string)
+        disableNameSuffixHash?: bool @go(DisableNameSuffixHash)
+        immutable?:             bool @go(Immutable)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#SecretArgs
+    let SECRETARGS = {
+      #x: {
+        GENERATORARGS.#x
+        type?: string @go(Type)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#HelmGlobals
+    let HELMGLOBALS = {
+      #x: {
+        chartHome?:  string @go(ChartHome)
+        configHome?: string @go(ConfigHome)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#HelmChart
+    let HELMCHART = {
+      #x: {
+        name?:        string @go(Name)
+        version?:     string @go(Version)
+        repo?:        string @go(Repo)
+        releaseName?: string @go(ReleaseName)
+        namespace?:   string @go(Namespace)
+        additionalValuesFiles?: [...string] @go(AdditionalValuesFiles,[]string)
+        valuesFile?: string @go(ValuesFile)
+        valuesInline?: {
+          ...
+        } @go(ValuesInline,map[string]interface{})
+        valuesMerge?: string @go(ValuesMerge)
+        includeCRDs?: bool   @go(IncludeCRDs)
+        skipHooks?:   bool   @go(SkipHooks)
+        apiVersions?: [...string] @go(ApiVersions,[]string)
+        kubeVersion?:  string @go(KubeVersion)
+        nameTemplate?: string @go(NameTemplate)
+        skipTests?:    bool   @go(SkipTests)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#HelmChartArgs
+    let HELMCHARTARGS = {
+      #x: {
+        chartName?:     string @go(ChartName)
+        chartVersion?:  string @go(ChartVersion)
+        chartRepoUrl?:  string @go(ChartRepoURL)
+        chartHome?:     string @go(ChartHome)
+        chartRepoName?: string @go(ChartRepoName)
+        helmBin?:       string @go(HelmBin)
+        helmHome?:      string @go(HelmHome)
+        values?:        string @go(Values)
+        valuesLocal?: {
+          ...
+        } @go(ValuesLocal,map[string]interface{})
+        valuesMerge?:      string @go(ValuesMerge)
+        releaseName?:      string @go(ReleaseName)
+        releaseNamespace?: string @go(ReleaseNamespace)
+        extraArgs?: [...string] @go(ExtraArgs,[]string)
+      }
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#KustomizationVersion
+    let KUSTOMIZATIONVERSION = {
+      #x: "kustomize.config.k8s.io/v1beta1"
+    }
+
+    //cue:path: "sigs.k8s.io/kustomize/api/types".#KustomizationKind
+    let KUSTOMIZATIONKIND_1 = {
+      #x: "Kustomization"
+    }
+
+    //cue:path: "github.com/sudoswedenab/dockyards-backend/api/v1alpha3".#Worktree
+    let WORKTREE = {
+      #x: {
+        TYPEMETA.#x
+        metadata?: OBJECTMETA.#x     @go(ObjectMeta)
+        spec?:     WORKTREESPEC.#x   @go(Spec)
+        status?:   WORKTREESTATUS.#x @go(Status)
+      }
+    }
+
+    //cue:path: "github.com/sudoswedenab/dockyards-backend/api/v1alpha3".#WorktreeSpec
+    let WORKTREESPEC = {
+      #x: {
+        files?: {
+          [string]: bytes
+        } @go(Files,map[string][]byte)
+      }
+    }
+
+    //cue:path: "github.com/sudoswedenab/dockyards-backend/api/v1alpha3".#WorktreeStatus
+    let WORKTREESTATUS = {
+      #x: {
+        conditions?: [...CONDITION.#x] @go(Conditions,[]metav1.Condition)
+        url?:           null | string @go(URL,*string)
+        referenceName?: null | string @go(ReferenceName,*string)
+        commitHash?:    null | string @go(CommitHash,*string)
+      }
+    }
+
+    //cue:path: "github.com/sudoswedenab/dockyards-backend/api/v1alpha3".#WorktreeKind
+    let WORKTREEKIND = {
+      #x: "Worktree"
     }
   type: dockyards.io/cue
