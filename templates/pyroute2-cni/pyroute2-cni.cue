@@ -1,8 +1,12 @@
 package template
 
 import (
+	"encoding/yaml"
+
 	"github.com/fluxcd/pkg/apis/meta"
 
+	networkingv1 "k8s.io/api/networking/v1"
+	kustomize "sigs.k8s.io/kustomize/api/types"
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
 	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
 	sourcev1 "github.com/fluxcd/source-controller/api/v1"
@@ -15,6 +19,10 @@ import (
 	pathRelease: string | *"./kubernetes/releases/dev"
 	interval:    string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"5m"
 	timeout?:    string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"60s"
+
+	// Policies are applied to their explicit workload-cluster namespaces after
+	// the CNI release is ready. Enforcement is the CNI's responsibility.
+	networkPolicies: [...#NetworkPolicy] | *[]
 
 	// This is an optional field to enable the initialization of all
 	// submodules within the cloned Git repository, using their default settings.
@@ -51,6 +59,16 @@ import (
 }
 
 #Ref: {branch: string} | {tag: string} | {semver: string} | {name: string} | {commit: string}
+
+#NetworkPolicy: networkingv1.#NetworkPolicy & {
+	apiVersion: "networking.k8s.io/v1"
+	kind:       "NetworkPolicy"
+	metadata: {
+		name:      string & !=""
+		namespace: string & !=""
+	}
+	spec!: networkingv1.#NetworkPolicySpec
+}
 
 #cluster: dockyardsv1.#Cluster
 
@@ -134,10 +152,67 @@ releaseKustomization: kustomizev1.#Kustomization & {
 		kubeConfig: secretRef: name: #cluster.metadata.name + "-kubeconfig"
 		prune:         true
 		path:          #workload.spec.input.pathRelease
+		wait:          true
 		retryInterval: "1m"
 		sourceRef: {
 			kind: gitRepository.kind
 			name: gitRepository.metadata.name
+		}
+	}
+}
+
+// Keep the configuration source separate from the upstream GitRepository.
+// Always emit an explicit resource list, including when empty, so removing all
+// policies still lets Flux reconcile and prune its previous inventory.
+_configKustomization: kustomize.#Kustomization & {
+	apiVersion: kustomize.#KustomizationVersion
+	kind:       kustomize.#KustomizationKind
+	resources: [
+		for i, policy in #workload.spec.input.networkPolicies {
+			"networkpolicy-\(i).yaml"
+		},
+	]
+}
+
+worktree: dockyardsv1.#Worktree & {
+	apiVersion: "dockyards.io/v1alpha3"
+	kind:       dockyardsv1.#WorktreeKind
+	metadata: {
+		name:      #workload.metadata.name + "-config"
+		namespace: #workload.metadata.namespace
+	}
+	spec: files: {
+		"kustomization.yaml": '\(yaml.Marshal(_configKustomization))'
+		for i, policy in #workload.spec.input.networkPolicies {
+			"networkpolicy-\(i).yaml": '\(yaml.Marshal(policy))'
+		}
+	}
+}
+
+configKustomization: kustomizev1.#Kustomization & {
+	apiVersion: "kustomize.toolkit.fluxcd.io/v1"
+	kind:       kustomizev1.#KustomizationKind
+	metadata: {
+		name:      #workload.metadata.name + "-config"
+		namespace: #workload.metadata.namespace
+	}
+	spec: {
+		dependsOn: [{
+			name:      releaseKustomization.metadata.name
+			namespace: releaseKustomization.metadata.namespace
+		}]
+		interval: #workload.spec.input.interval
+		if #workload.spec.input.timeout != _|_ {
+			timeout: #workload.spec.input.timeout
+		}
+		kubeConfig: secretRef: name: #cluster.metadata.name + "-kubeconfig"
+		prune:         true
+		wait:          true
+		path:          "."
+		retryInterval: "1m"
+		sourceRef: {
+			kind: sourcev1.#GitRepositoryKind
+			name: worktree.metadata.name
 		}
 	}
 }
