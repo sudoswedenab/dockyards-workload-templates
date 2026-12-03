@@ -15,8 +15,8 @@ import (
 #Input: {
 	url: string & =~"^(http?s|ssh)://.*$" | *"https://github.com/svinota/pyroute2-cni.git"
 	ref: #Ref | *{branch: "main"}
-	pathCRDs:    string | *"./kubernetes/crds/0.3"
-	pathRelease: string | *"./kubernetes/releases/dev"
+	pathCRDs:    string | *"./kubernetes/crds/0.4"
+	pathRelease: string | *"./kubernetes/releases/0.4.0"
 	interval:    string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"5m"
 	timeout?:    string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"60s"
 
