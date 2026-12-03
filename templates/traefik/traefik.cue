@@ -91,7 +91,7 @@ _kustomization: kustomize.#Kustomization & {
 			patch: """
 				- op: add
 				  path: /metadata/annotations/kustomize.toolkit.fluxcd.io~1ssa
-				  value: IfNotPresent
+				  value: Override
 				"""
 		}]
 	}
