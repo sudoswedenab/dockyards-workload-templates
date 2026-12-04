@@ -32,6 +32,7 @@ spec:
       interval:    string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"5m"
       timeout?:    string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"60s"
       networkPolicies: [...#NetworkPolicy] | *[]
+      policyReplications: [...#PolicyReplication] | *[]
       recurseSubmodules: bool | *false
       provider:          "generic" | "azure" | "github" | *"generic"
       sparseCheckout?: [...string]
@@ -62,6 +63,28 @@ spec:
         namespace: !=""
       }
       spec!: NETWORKPOLICYSPEC.#x
+    }
+    #PolicyReplication: {
+      apiVersion: "cni.pyroute2.org/v1alpha1"
+      kind:       "PolicyReplication"
+      metadata: {
+        name: !=""
+        ...
+      }
+      spec!: {
+        namespaceSelector!: LABELSELECTOR.#x
+        policies: [...{
+          policySourceRef: {
+            namespace: !=""
+            name:      !=""
+          }
+        }]
+      }
+    }
+    _policiesNamespace: NAMESPACE.#x & {
+      apiVersion: "v1"
+      kind:       "Namespace"
+      metadata: name: "pyroute2-cni-policies"
     }
     #cluster: {
       TYPEMETA.#x
@@ -207,9 +230,12 @@ spec:
     _configKustomization: KUSTOMIZATION_1.#x & {
       apiVersion: KUSTOMIZATIONVERSION.#x
       kind:       KUSTOMIZATIONKIND_1.#x
-      resources: [
+      resources: ["namespace.yaml",
         for i, policy in #workload.spec.input.networkPolicies {
           "networkpolicy-\(i).yaml"
+        },
+        for i, replication in #workload.spec.input.policyReplications {
+          "policyreplication-\(i).yaml"
         }]
     }
     worktree: WORKTREE.#x & {
@@ -221,8 +247,12 @@ spec:
       }
       spec: files: {
         "kustomization.yaml": '\(yaml.Marshal(_configKustomization))'
+        "namespace.yaml":     '\(yaml.Marshal(_policiesNamespace))'
         for i, policy in #workload.spec.input.networkPolicies {
           "networkpolicy-\(i).yaml": '\(yaml.Marshal(policy))'
+        }
+        for i, replication in #workload.spec.input.policyReplications {
+          "policyreplication-\(i).yaml": '\(yaml.Marshal(replication))'
         }
       }
     }
@@ -431,6 +461,62 @@ spec:
       #x: string
     }
 
+    //cue:path: "k8s.io/api/core/v1".#Namespace
+    let NAMESPACE = {
+      #x: {
+        TYPEMETA.#x
+        metadata?: OBJECTMETA.#x      @go(ObjectMeta) @protobuf(1,bytes,opt)
+        spec?:     NAMESPACESPEC.#x   @go(Spec) @protobuf(2,bytes,opt)
+        status?:   NAMESPACESTATUS.#x @go(Status) @protobuf(3,bytes,opt)
+      }
+    }
+
+    //cue:path: "k8s.io/api/core/v1".#NamespaceSpec
+    let NAMESPACESPEC = {
+      #x: {
+        finalizers?: [...FINALIZERNAME.#x] @go(Finalizers,[]FinalizerName) @protobuf(1,bytes,rep,casttype=FinalizerName)
+      }
+    }
+
+    //cue:path: "k8s.io/api/core/v1".#FinalizerName
+    let FINALIZERNAME = {
+      #x: string
+    }
+
+    //cue:path: "k8s.io/api/core/v1".#NamespaceStatus
+    let NAMESPACESTATUS = {
+      #x: {
+        phase?: NAMESPACEPHASE.#x @go(Phase) @protobuf(1,bytes,opt,casttype=NamespacePhase)
+        conditions?: [...NAMESPACECONDITION.#x] @go(Conditions,[]NamespaceCondition) @protobuf(2,bytes,rep)
+      }
+    }
+
+    //cue:path: "k8s.io/api/core/v1".#NamespacePhase
+    let NAMESPACEPHASE = {
+      #x: string
+    }
+
+    //cue:path: "k8s.io/api/core/v1".#NamespaceCondition
+    let NAMESPACECONDITION = {
+      #x: {
+        type:                NAMESPACECONDITIONTYPE.#x @go(Type) @protobuf(1,bytes,opt,casttype=NamespaceConditionType)
+        status:              CONDITIONSTATUS.#x        @go(Status) @protobuf(2,bytes,opt,casttype=ConditionStatus)
+        lastTransitionTime?: TIME.#x                   @go(LastTransitionTime) @protobuf(4,bytes,opt)
+        reason?:             string                    @go(Reason) @protobuf(5,bytes,opt)
+        message?:            string                    @go(Message) @protobuf(6,bytes,opt)
+      }
+    }
+
+    //cue:path: "k8s.io/api/core/v1".#NamespaceConditionType
+    let NAMESPACECONDITIONTYPE = {
+      #x: string
+    }
+
+    //cue:path: "k8s.io/api/core/v1".#ConditionStatus
+    let CONDITIONSTATUS = {
+      #x: string
+    }
+
     //cue:path: "k8s.io/api/core/v1".#TypedLocalObjectReference
     let TYPEDLOCALOBJECTREFERENCE = {
       #x: {
@@ -448,17 +534,17 @@ spec:
     //cue:path: "k8s.io/apimachinery/pkg/apis/meta/v1".#Condition
     let CONDITION = {
       #x: {
-        type:                string             @go(Type) @protobuf(1,bytes,opt)
-        status:              CONDITIONSTATUS.#x @go(Status) @protobuf(2,bytes,opt)
-        observedGeneration?: int64              @go(ObservedGeneration) @protobuf(3,varint,opt)
-        lastTransitionTime:  TIME.#x            @go(LastTransitionTime) @protobuf(4,bytes,opt)
-        reason:              string             @go(Reason) @protobuf(5,bytes,opt)
-        message:             string             @go(Message) @protobuf(6,bytes,opt)
+        type:                string               @go(Type) @protobuf(1,bytes,opt)
+        status:              CONDITIONSTATUS_1.#x @go(Status) @protobuf(2,bytes,opt)
+        observedGeneration?: int64                @go(ObservedGeneration) @protobuf(3,varint,opt)
+        lastTransitionTime:  TIME.#x              @go(LastTransitionTime) @protobuf(4,bytes,opt)
+        reason:              string               @go(Reason) @protobuf(5,bytes,opt)
+        message:             string               @go(Message) @protobuf(6,bytes,opt)
       }
     }
 
     //cue:path: "k8s.io/apimachinery/pkg/apis/meta/v1".#ConditionStatus
-    let CONDITIONSTATUS = {
+    let CONDITIONSTATUS_1 = {
       #x: string
     }
 

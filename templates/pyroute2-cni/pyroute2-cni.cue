@@ -5,7 +5,9 @@ import (
 
 	"github.com/fluxcd/pkg/apis/meta"
 
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kustomize "sigs.k8s.io/kustomize/api/types"
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
 	kustomizev1 "github.com/fluxcd/kustomize-controller/api/v1"
@@ -23,6 +25,11 @@ import (
 	// Policies are applied to their explicit workload-cluster namespaces after
 	// the CNI release is ready. Enforcement is the CNI's responsibility.
 	networkPolicies: [...#NetworkPolicy] | *[]
+
+	// PolicyReplications replicate source NetworkPolicies (for example ones
+	// placed in the pyroute2-cni-policies namespace) into target namespaces.
+	// None are created by default.
+	policyReplications: [...#PolicyReplication] | *[]
 
 	// This is an optional field to enable the initialization of all
 	// submodules within the cloned Git repository, using their default settings.
@@ -68,6 +75,33 @@ import (
 		namespace: string & !=""
 	}
 	spec!: networkingv1.#NetworkPolicySpec
+}
+
+// Cluster-scoped resource, see policyreplications.cni.pyroute2.org (v1alpha1).
+#PolicyReplication: {
+	apiVersion: "cni.pyroute2.org/v1alpha1"
+	kind:       "PolicyReplication"
+	metadata: {
+		name: string & !=""
+		...
+	}
+	spec!: {
+		// An empty selector matches all namespaces.
+		namespaceSelector!: metav1.#LabelSelector
+		// An empty list removes all managed replicas.
+		policies: [...{
+			policySourceRef: {
+				namespace: string & !=""
+				name:      string & !=""
+			}
+		}]
+	}
+}
+
+_policiesNamespace: corev1.#Namespace & {
+	apiVersion: "v1"
+	kind:       "Namespace"
+	metadata: name: "pyroute2-cni-policies"
 }
 
 #cluster: dockyardsv1.#Cluster
@@ -168,8 +202,12 @@ _configKustomization: kustomize.#Kustomization & {
 	apiVersion: kustomize.#KustomizationVersion
 	kind:       kustomize.#KustomizationKind
 	resources: [
+		"namespace.yaml",
 		for i, policy in #workload.spec.input.networkPolicies {
 			"networkpolicy-\(i).yaml"
+		},
+		for i, replication in #workload.spec.input.policyReplications {
+			"policyreplication-\(i).yaml"
 		},
 	]
 }
@@ -183,8 +221,12 @@ worktree: dockyardsv1.#Worktree & {
 	}
 	spec: files: {
 		"kustomization.yaml": '\(yaml.Marshal(_configKustomization))'
+		"namespace.yaml": '\(yaml.Marshal(_policiesNamespace))'
 		for i, policy in #workload.spec.input.networkPolicies {
 			"networkpolicy-\(i).yaml": '\(yaml.Marshal(policy))'
+		}
+		for i, replication in #workload.spec.input.policyReplications {
+			"policyreplication-\(i).yaml": '\(yaml.Marshal(replication))'
 		}
 	}
 }
