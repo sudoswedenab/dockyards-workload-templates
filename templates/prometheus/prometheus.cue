@@ -24,6 +24,11 @@ import (
 		username!:   string
 		password!:   string
 	}
+	// PEM encoded CA certificate used to verify the TLS certificate of the
+	// remote write endpoint. Stored as "ca.crt" in the basicAuth secret.
+	tlsConfig?: {
+		ca!: string & !=""
+	}
 }
 
 #Input: {
@@ -63,6 +68,9 @@ _secretList: [
 		data: {
 			"username": '\(base64.Encode(null, remoteWriteConfig.basicAuth.username))'
 			"password": '\(base64.Encode(null, remoteWriteConfig.basicAuth.password))'
+			if remoteWriteConfig.tlsConfig != _|_ {
+				"ca.crt": '\(base64.Encode(null, remoteWriteConfig.tlsConfig.ca))'
+			}
 		}
 	},
 ]
@@ -101,6 +109,12 @@ _values: apiextensionsv1.#JSON & {
 							password: {
 								name: remoteWriteConfig.basicAuth.secretName
 								key:  "password"
+							}
+						}
+						if remoteWriteConfig.tlsConfig != _|_ {
+							tlsConfig: ca: secret: {
+								name: remoteWriteConfig.basicAuth.secretName
+								key:  "ca.crt"
 							}
 						}
 					},

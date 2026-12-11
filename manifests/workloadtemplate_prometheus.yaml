@@ -36,6 +36,7 @@ spec:
         username!:   string
         password!:   string
       }
+      tlsConfig?: ca!: !=""
     }
     #Input: {
       repository:           string & =~"^(https?|oci)://.+$" | *"https://prometheus-community.github.io/helm-charts"
@@ -69,6 +70,10 @@ spec:
         data: {
           username: '\(base64.Encode(null, remoteWriteConfig.basicAuth.username))'
           password: '\(base64.Encode(null, remoteWriteConfig.basicAuth.password))'
+          if remoteWriteConfig.tlsConfig != _|_ // explicit error (_|_ literal) in source
+          {
+            "ca.crt": '\(base64.Encode(null, remoteWriteConfig.tlsConfig.ca))'
+          }
         }
       }]
     _values: JSON.#x & {
@@ -106,6 +111,13 @@ spec:
                   password: {
                     name: remoteWriteConfig.basicAuth.secretName
                     key:  "password"
+                  }
+                }
+                if remoteWriteConfig.tlsConfig != _|_ // explicit error (_|_ literal) in source
+                {
+                  tlsConfig: ca: secret: {
+                    name: remoteWriteConfig.basicAuth.secretName
+                    key:  "ca.crt"
                   }
                 }
               }]
