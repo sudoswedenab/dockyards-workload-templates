@@ -29,6 +29,8 @@ resources:
 - workloadtemplate_ingressnginx.yaml
 - workloadtemplate_kite.yaml
 - workloadtemplate_openebsdynamiclocalpvprovisioner.yaml
+- workloadtemplate_openstackcindercsi.yaml
+- workloadtemplate_openstackcloudcontrollermanager.yaml
 - workloadtemplate_podinfo.yaml
 - workloadtemplate_prometheus.yaml
 - workloadtemplate_promtail.yaml
