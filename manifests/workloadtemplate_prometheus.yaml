@@ -38,9 +38,9 @@ spec:
       }
     }
     #Input: {
-      repository:           string | *"https://prometheus-community.github.io/helm-charts"
+      repository:           string & =~"^(https?|oci)://.+$" | *"https://prometheus-community.github.io/helm-charts"
       repositorySecretRef?: !=""
-      chart:                string | *"kube-prometheus-stack"
+      chart:                string & !="" | *"kube-prometheus-stack"
       version:              string | *"67.11.0"
       agentMode:            bool | *false
       prometheusReplicas:   int | *1

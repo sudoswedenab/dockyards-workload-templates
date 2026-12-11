@@ -27,12 +27,12 @@ import (
 }
 
 #Input: {
-	repository:         string | *"https://prometheus-community.github.io/helm-charts"
+	repository:         string & =~"^(https?|oci)://.+$" | *"https://prometheus-community.github.io/helm-charts"
 	// Name of a Secret in the same namespace as the Workload (typically a
 	// Dockyards Credential, "credential-<name>") holding the username and
 	// password for the repository.
 	repositorySecretRef?: string & !=""
-	chart:              string | *"kube-prometheus-stack"
+	chart:              string & !="" | *"kube-prometheus-stack"
 	version:            string | *"67.11.0"
 	agentMode:          bool | *false
 	prometheusReplicas: int | *1
