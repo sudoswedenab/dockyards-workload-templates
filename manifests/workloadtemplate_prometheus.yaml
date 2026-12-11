@@ -38,12 +38,13 @@ spec:
       }
     }
     #Input: {
-      repository:         string | *"https://prometheus-community.github.io/helm-charts"
-      chart:              string | *"kube-prometheus-stack"
-      version:            string | *"67.11.0"
-      agentMode:          bool | *false
-      prometheusReplicas: int | *1
-      retentionSize:      #StorageQuantity | *"1GiB"
+      repository:           string | *"https://prometheus-community.github.io/helm-charts"
+      repositorySecretRef?: !=""
+      chart:                string | *"kube-prometheus-stack"
+      version:              string | *"67.11.0"
+      agentMode:            bool | *false
+      prometheusReplicas:   int | *1
+      retentionSize:        #StorageQuantity | *"1GiB"
       resources: {
         requests: {
           memory: #MemoryQuantity | *"256Mi"
@@ -222,6 +223,13 @@ spec:
       spec: {
         url:      #workload.spec.input.repository
         interval: "5m"
+        if strings.HasPrefix(#workload.spec.input.repository, "oci://") {
+          type: "oci"
+        }
+        if #workload.spec.input.repositorySecretRef != _|_ // explicit error (_|_ literal) in source
+        {
+          secretRef: name: #workload.spec.input.repositorySecretRef
+        }
       }
     }
     helmRelease: HELMRELEASE.#x & {

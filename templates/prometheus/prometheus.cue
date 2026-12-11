@@ -28,6 +28,10 @@ import (
 
 #Input: {
 	repository:         string | *"https://prometheus-community.github.io/helm-charts"
+	// Name of a Secret in the same namespace as the Workload (typically a
+	// Dockyards Credential, "credential-<name>") holding the username and
+	// password for the repository.
+	repositorySecretRef?: string & !=""
 	chart:              string | *"kube-prometheus-stack"
 	version:            string | *"67.11.0"
 	agentMode:          bool | *false
@@ -170,6 +174,13 @@ helmRepository: sourcev1.#HelmRepository & {
 	spec: {
 		url:      #workload.spec.input.repository
 		interval: "5m"
+		// Flux requires an explicit type for OCI registries.
+		if strings.HasPrefix(#workload.spec.input.repository, "oci://") {
+			type: "oci"
+		}
+		if #workload.spec.input.repositorySecretRef != _|_ {
+			secretRef: name: #workload.spec.input.repositorySecretRef
+		}
 	}
 }
 
