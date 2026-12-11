@@ -172,7 +172,9 @@ Only `domainFilters`, `sources`, and the RFC 2136 `hosts`, `zones`, and
 `tsigKeyName` are required. The other fields shown use their defaults.
 Optional settings also include `repository` (an `http(s)://` Helm repository or an
 `oci://` registry path; Flux's HelmRepository `type: oci` is set automatically for
-`oci://`), `chart` (default `external-dns`),
+`oci://`), `repositorySecretRef` (name of a Secret in the Workload's namespace with `username`
+and `password` for the repository, such as a Dockyards Credential
+`credential-<name>`), `chart` (default `external-dns`),
 `version`, `namespaceLabels`, `txtPrefix`
 (default `external-dns-`), `policy` (default `sync`), and `rfc2136.port`
 (default `53`). Supported sources are `service`, `gateway-httproute`,

@@ -16,6 +16,10 @@ import (
 
 #Input: {
 	repository: string & =~"^(https?|oci)://.+$" | *"https://kubernetes-sigs.github.io/external-dns/"
+	// Name of a Secret in the same namespace as the Workload (typically a
+	// Dockyards Credential, "credential-<name>") holding the username and
+	// password for the repository. Only the reference enters the Worktree.
+	repositorySecretRef?: string & !=""
 	chart:      string & !="" | *"external-dns"
 	version:    string | *"1.23.0"
 	sources: [#Source, ...#Source] | *["service", "gateway-httproute", "gateway-tcproute", "gateway-tlsroute"]
@@ -114,6 +118,9 @@ _helmRepository: sourcev1.#HelmRepository & {
 		// Flux requires an explicit type for OCI registries.
 		if strings.HasPrefix(#workload.spec.input.repository, "oci://") {
 			type: "oci"
+		}
+		if #workload.spec.input.repositorySecretRef != _|_ {
+			secretRef: name: #workload.spec.input.repositorySecretRef
 		}
 	}
 }

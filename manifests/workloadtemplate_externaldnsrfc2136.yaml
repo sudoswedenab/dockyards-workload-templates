@@ -27,9 +27,10 @@ spec:
 
     #Source: "service" | "gateway-httproute" | "gateway-tcproute" | "gateway-tlsroute"
     #Input: {
-      repository: string & =~"^(https?|oci)://.+$" | *"https://kubernetes-sigs.github.io/external-dns/"
-      chart:      string & !="" | *"external-dns"
-      version:    string | *"1.23.0"
+      repository:           string & =~"^(https?|oci)://.+$" | *"https://kubernetes-sigs.github.io/external-dns/"
+      repositorySecretRef?: !=""
+      chart:                string & !="" | *"external-dns"
+      version:              string | *"1.23.0"
       sources: [#Source, ...#Source] | *["service", "gateway-httproute", "gateway-tcproute", "gateway-tlsroute"]
       domainFilters!: [...string & !=""]
       txtPrefix: string & !="" | *"external-dns-"
@@ -166,6 +167,10 @@ spec:
         url:      #workload.spec.input.repository
         if strings.HasPrefix(#workload.spec.input.repository, "oci://") {
           type: "oci"
+        }
+        if #workload.spec.input.repositorySecretRef != _|_ // explicit error (_|_ literal) in source
+        {
+          secretRef: name: #workload.spec.input.repositorySecretRef
         }
       }
     }
