@@ -28,7 +28,11 @@ import (
 #Input: {
 	chart!:      string
 	repository!: string & =~"^(http?s|oci)://.*$"
-	version!:    string
+	// Name of a Secret in the same namespace as the Workload (typically a
+	// Dockyards Credential, "credential-<name>") holding the username and
+	// password for the repository.
+	repositorySecretRef?: string & !=""
+	version!:             string
 	values?: [string]: _
 	namespaceLabels: {[key=string]: string} | *{}
 	gatewayAPICRD:   #gatewayAPICRD
@@ -215,6 +219,9 @@ _helmRepository: sourcev1.#HelmRepository & {
 		url:      #workload.spec.input.repository
 		if strings.HasPrefix(#workload.spec.input.repository, "oci://") {
 			type: "oci"
+		}
+		if #workload.spec.input.repositorySecretRef != _|_ {
+			secretRef: name: #workload.spec.input.repositorySecretRef
 		}
 	}
 }

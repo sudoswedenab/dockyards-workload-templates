@@ -36,9 +36,10 @@ spec:
       tag:     string | *"v3.6.12"
     }
     #Input: {
-      chart!:      string
-      repository!: =~"^(http?s|oci)://.*$"
-      version!:    string
+      chart!:               string
+      repository!:          =~"^(http?s|oci)://.*$"
+      repositorySecretRef?: !=""
+      version!:             string
       values?: [string]: _
       namespaceLabels: {
         [key=string]: string
@@ -248,6 +249,10 @@ spec:
         url:      #workload.spec.input.repository
         if strings.HasPrefix(#workload.spec.input.repository, "oci://") {
           type: "oci"
+        }
+        if #workload.spec.input.repositorySecretRef != _|_ // explicit error (_|_ literal) in source
+        {
+          secretRef: name: #workload.spec.input.repositorySecretRef
         }
       }
     }
