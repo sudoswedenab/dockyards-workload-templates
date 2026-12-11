@@ -20,11 +20,15 @@ spec:
   source: |
     package template
 
-    import "encoding/yaml"
+    import (
+      "strings"
+      "encoding/yaml"
+    )
 
     #Source: "service" | "gateway-httproute" | "gateway-tcproute" | "gateway-tlsroute"
     #Input: {
-      repository: string & =~"^https?://.+$" | *"https://kubernetes-sigs.github.io/external-dns/"
+      repository: string & =~"^(https?|oci)://.+$" | *"https://kubernetes-sigs.github.io/external-dns/"
+      chart:      string & !="" | *"external-dns"
       version:    string | *"1.23.0"
       sources: [#Source, ...#Source] | *["service", "gateway-httproute", "gateway-tcproute", "gateway-tlsroute"]
       domainFilters!: [...string & !=""]
@@ -160,6 +164,9 @@ spec:
       spec: {
         interval: "5m"
         url:      #workload.spec.input.repository
+        if strings.HasPrefix(#workload.spec.input.repository, "oci://") {
+          type: "oci"
+        }
       }
     }
     _helmRelease: HELMRELEASE.#x & {
@@ -171,7 +178,7 @@ spec:
       }
       spec: {
         chart: spec: {
-          chart:   "external-dns"
+          chart:   #workload.spec.input.chart
           version: #workload.spec.input.version
           sourceRef: {
             kind: HELMREPOSITORYKIND.#x

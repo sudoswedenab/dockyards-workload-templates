@@ -2,6 +2,7 @@ package template
 
 import (
 	"encoding/yaml"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	sourcev1 "github.com/fluxcd/source-controller/api/v1"
@@ -14,7 +15,8 @@ import (
 #Source: "service" | "gateway-httproute" | "gateway-tcproute" | "gateway-tlsroute"
 
 #Input: {
-	repository: string & =~"^https?://.+$" | *"https://kubernetes-sigs.github.io/external-dns/"
+	repository: string & =~"^(https?|oci)://.+$" | *"https://kubernetes-sigs.github.io/external-dns/"
+	chart:      string & !="" | *"external-dns"
 	version:    string | *"1.23.0"
 	sources: [#Source, ...#Source] | *["service", "gateway-httproute", "gateway-tcproute", "gateway-tlsroute"]
 	domainFilters!: [...(string & !="")]
@@ -109,6 +111,10 @@ _helmRepository: sourcev1.#HelmRepository & {
 	spec: {
 		interval: "5m"
 		url:      #workload.spec.input.repository
+		// Flux requires an explicit type for OCI registries.
+		if strings.HasPrefix(#workload.spec.input.repository, "oci://") {
+			type: "oci"
+		}
 	}
 }
 
@@ -121,7 +127,7 @@ _helmRelease: helmv2.#HelmRelease & {
 	}
 	spec: {
 		chart: spec: {
-			chart:   "external-dns"
+			chart:   #workload.spec.input.chart
 			version: #workload.spec.input.version
 			sourceRef: {
 				kind: sourcev1.#HelmRepositoryKind
