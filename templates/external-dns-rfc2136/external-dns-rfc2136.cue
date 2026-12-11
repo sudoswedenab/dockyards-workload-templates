@@ -15,6 +15,7 @@ import (
 
 #Input: {
 	repository: string & =~"^https?://.+$" | *"https://kubernetes-sigs.github.io/external-dns/"
+	chart:      string & !="" | *"external-dns"
 	version:    string | *"1.23.0"
 	sources: [#Source, ...#Source] | *["service", "gateway-httproute", "gateway-tcproute", "gateway-tlsroute"]
 	domainFilters!: [...(string & !="")]
@@ -121,7 +122,7 @@ _helmRelease: helmv2.#HelmRelease & {
 	}
 	spec: {
 		chart: spec: {
-			chart:   "external-dns"
+			chart:   #workload.spec.input.chart
 			version: #workload.spec.input.version
 			sourceRef: {
 				kind: sourcev1.#HelmRepositoryKind

@@ -170,7 +170,8 @@ rfc2136:
 
 Only `domainFilters`, `sources`, and the RFC 2136 `hosts`, `zones`, and
 `tsigKeyName` are required. The other fields shown use their defaults.
-Optional settings also include `repository`, `namespaceLabels`, `txtPrefix`
+Optional settings also include `repository`, `chart` (default `external-dns`),
+`version`, `namespaceLabels`, `txtPrefix`
 (default `external-dns-`), `policy` (default `sync`), and `rfc2136.port`
 (default `53`). Supported sources are `service`, `gateway-httproute`,
 `gateway-tcproute`, and `gateway-tlsroute`; at least one source, host, zone, and
