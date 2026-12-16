@@ -31,6 +31,12 @@ import (
 	// None are created by default.
 	policyReplications: [...#PolicyReplication] | *[]
 
+	// IPSecPolicies are cluster-scoped and select the traffic between nodes
+	// that is protected with IPsec. Requires CRDs that include
+	// ipsecpolicies.cni.pyroute2.org (pathCRDs >= 0.5). None are created by
+	// default.
+	ipsecPolicies: [...#IPSecPolicy] | *[]
+
 	// This is an optional field to enable the initialization of all
 	// submodules within the cloned Git repository, using their default settings.
 	// This option defaults to false.
@@ -95,6 +101,22 @@ import (
 				name:      string & !=""
 			}
 		}]
+	}
+}
+
+// Cluster-scoped resource, see ipsecpolicies.cni.pyroute2.org (v1alpha1).
+#IPSecPolicy: {
+	apiVersion: "cni.pyroute2.org/v1alpha1"
+	kind:       "IPSecPolicy"
+	metadata: {
+		name: string & !=""
+		...
+	}
+	spec!: {
+		protocol: "TCP" | "UDP"
+		// UDP ports 500 and 4500 are reserved for IKE and NAT-T and are
+		// ignored by the CNI.
+		destinationPorts: [...(int & >=1 & <=65535)] & [_, ...]
 	}
 }
 
@@ -209,6 +231,9 @@ _configKustomization: kustomize.#Kustomization & {
 		for i, replication in #workload.spec.input.policyReplications {
 			"policyreplication-\(i).yaml"
 		},
+		for i, policy in #workload.spec.input.ipsecPolicies {
+			"ipsecpolicy-\(i).yaml"
+		},
 	]
 }
 
@@ -221,12 +246,15 @@ worktree: dockyardsv1.#Worktree & {
 	}
 	spec: files: {
 		"kustomization.yaml": '\(yaml.Marshal(_configKustomization))'
-		"namespace.yaml": '\(yaml.Marshal(_policiesNamespace))'
+		"namespace.yaml":     '\(yaml.Marshal(_policiesNamespace))'
 		for i, policy in #workload.spec.input.networkPolicies {
 			"networkpolicy-\(i).yaml": '\(yaml.Marshal(policy))'
 		}
 		for i, replication in #workload.spec.input.policyReplications {
 			"policyreplication-\(i).yaml": '\(yaml.Marshal(replication))'
+		}
+		for i, policy in #workload.spec.input.ipsecPolicies {
+			"ipsecpolicy-\(i).yaml": '\(yaml.Marshal(policy))'
 		}
 	}
 }

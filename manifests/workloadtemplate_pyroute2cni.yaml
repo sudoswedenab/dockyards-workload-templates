@@ -33,6 +33,7 @@ spec:
       timeout?:    string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"60s"
       networkPolicies: [...#NetworkPolicy] | *[]
       policyReplications: [...#PolicyReplication] | *[]
+      ipsecPolicies: [...#IPSecPolicy] | *[]
       recurseSubmodules: bool | *false
       provider:          "generic" | "azure" | "github" | *"generic"
       sparseCheckout?: [...string]
@@ -79,6 +80,18 @@ spec:
             name:      !=""
           }
         }]
+      }
+    }
+    #IPSecPolicy: {
+      apiVersion: "cni.pyroute2.org/v1alpha1"
+      kind:       "IPSecPolicy"
+      metadata: {
+        name: !=""
+        ...
+      }
+      spec!: {
+        protocol: "TCP" | "UDP"
+        destinationPorts: [...int & >=1 & <=65535] & [_, ...]
       }
     }
     _policiesNamespace: NAMESPACE.#x & {
@@ -236,6 +249,9 @@ spec:
         },
         for i, replication in #workload.spec.input.policyReplications {
           "policyreplication-\(i).yaml"
+        },
+        for i, policy in #workload.spec.input.ipsecPolicies {
+          "ipsecpolicy-\(i).yaml"
         }]
     }
     worktree: WORKTREE.#x & {
@@ -253,6 +269,9 @@ spec:
         }
         for i, replication in #workload.spec.input.policyReplications {
           "policyreplication-\(i).yaml": '\(yaml.Marshal(replication))'
+        }
+        for i, policy in #workload.spec.input.ipsecPolicies {
+          "ipsecpolicy-\(i).yaml": '\(yaml.Marshal(policy))'
         }
       }
     }
