@@ -34,6 +34,10 @@ spec:
       namespaceLabels: {
         [key=string]: string
       } | *{}
+      runtimeClass?: {
+        name!:    !=""
+        handler!: !=""
+      }
       additionalResources: {
         [filename=string]:     string
         "namespace.yaml"?:     _|_ // explicit error (_|_ literal) in source
@@ -101,8 +105,18 @@ spec:
         labels: #workload.spec.input.namespaceLabels
       }
     }
+    _runtimeClass: {
+      apiVersion: "node.k8s.io/v1"
+      kind:       "RuntimeClass"
+      metadata: name: #workload.spec.input.runtimeClass.name
+      handler: #workload.spec.input.runtimeClass.handler
+    }
     _prereqsKustomization: KUSTOMIZATION.#x & {
-      resources: ["namespace.yaml"]
+      resources: ["namespace.yaml",
+        if #workload.spec.input.runtimeClass != _|_ // explicit error (_|_ literal) in source
+        {
+          "runtimeclass.yaml"
+        }]
     }
     _mainKustomization: KUSTOMIZATION.#x & {
       resources: ["helmrepository.yaml", "helmrelease.yaml"]
@@ -121,8 +135,12 @@ spec:
         namespace: #workload.metadata.namespace
       }
       spec: files: {
-        "00-prereqs/kustomization.yaml":               '\(yaml.Marshal(_prereqsKustomization))'
-        "00-prereqs/namespace.yaml":                   '\(yaml.Marshal(_namespace))'
+        "00-prereqs/kustomization.yaml": '\(yaml.Marshal(_prereqsKustomization))'
+        "00-prereqs/namespace.yaml":     '\(yaml.Marshal(_namespace))'
+        if #workload.spec.input.runtimeClass != _|_ // explicit error (_|_ literal) in source
+        {
+          "00-prereqs/runtimeclass.yaml": '\(yaml.Marshal(_runtimeClass))'
+        }
         "10-nvidia-device-plugin/kustomization.yaml":  '\(yaml.Marshal(_mainKustomization))'
         "10-nvidia-device-plugin/helmrepository.yaml": '\(yaml.Marshal(_helmRepository))'
         "10-nvidia-device-plugin/helmrelease.yaml":    '\(yaml.Marshal(_helmRelease))'
