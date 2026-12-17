@@ -35,6 +35,11 @@ spec:
       namespaceLabels: {
         [key=string]: string
       } | *{}
+      prerequisiteResources: {
+        [filename=string]:     string
+        "namespace.yaml"?:     _|_ // explicit error (_|_ literal) in source
+        "kustomization.yaml"?: _|_ // explicit error (_|_ literal) in source
+      } | *{}
       additionalResources: {
         [filename=string]:     string
         "namespace.yaml"?:     _|_ // explicit error (_|_ literal) in source
@@ -102,14 +107,17 @@ spec:
         labels: #workload.spec.input.namespaceLabels
       }
     }
-    _manifestFiles: {
-      "namespace.yaml": '\(yaml.Marshal(_namespace))'
-      for filename, contents in #workload.spec.input.additionalResources {
-        "\(filename)": '\(contents)'
-      }
-    }
-    _kustomization: KUSTOMIZATION.#x & {
+    _prereqsKustomization: KUSTOMIZATION.#x & {
       resources: ["namespace.yaml",
+        for filename, _ in #workload.spec.input.prerequisiteResources {
+          "\(filename)"
+        }]
+    }
+    _mainKustomization: KUSTOMIZATION.#x & {
+      resources: ["helmrepository.yaml", "helmrelease.yaml"]
+    }
+    _configKustomization: KUSTOMIZATION.#x & {
+      resources: [
         for filename, _ in #workload.spec.input.additionalResources {
           "\(filename)"
         }]
@@ -122,10 +130,38 @@ spec:
         namespace: #workload.metadata.namespace
       }
       spec: files: {
-        "kustomization.yaml": '\(yaml.Marshal(_kustomization))'
-        for filename, contents in _manifestFiles {
-          "\(filename)": contents
+        "00-prereqs/kustomization.yaml": '\(yaml.Marshal(_prereqsKustomization))'
+        "00-prereqs/namespace.yaml":     '\(yaml.Marshal(_namespace))'
+        for filename, contents in #workload.spec.input.prerequisiteResources {
+          "00-prereqs/\(filename)": '\(contents)'
         }
+        "10-openstack-cinder-csi/kustomization.yaml":  '\(yaml.Marshal(_mainKustomization))'
+        "10-openstack-cinder-csi/helmrepository.yaml": '\(yaml.Marshal(_helmRepository))'
+        "10-openstack-cinder-csi/helmrelease.yaml":    '\(yaml.Marshal(_helmRelease))'
+        "20-config/kustomization.yaml":                '\(yaml.Marshal(_configKustomization))'
+        for filename, contents in #workload.spec.input.additionalResources {
+          "20-config/\(filename)": '\(contents)'
+        }
+      }
+    }
+    prereqsKustomization: KUSTOMIZATION_1.#x & {
+      apiVersion: "kustomize.toolkit.fluxcd.io/v1"
+      kind:       KUSTOMIZATIONKIND.#x
+      metadata: {
+        name:      #workload.metadata.name + "-prereqs"
+        namespace: #workload.metadata.namespace
+      }
+      spec: {
+        interval:      "15m"
+        retryInterval: "60s"
+        kubeConfig: secretRef: name: #cluster.metadata.name + "-kubeconfig"
+        path:  "./00-prereqs"
+        prune: true
+        sourceRef: {
+          kind: GITREPOSITORYKIND.#x
+          name: worktree.metadata.name
+        }
+        wait: true
       }
     }
     kustomization: KUSTOMIZATION_1.#x & {
@@ -136,16 +172,47 @@ spec:
         namespace: #workload.metadata.namespace
       }
       spec: {
-        interval: "5m"
+        dependsOn: [{
+          name:      prereqsKustomization.metadata.name
+          namespace: prereqsKustomization.metadata.namespace
+        }]
+        interval:      "15m"
+        retryInterval: "60s"
+        timeout:       "10m"
+        path:          "./10-openstack-cinder-csi"
+        prune:         true
+        sourceRef: {
+          kind: GITREPOSITORYKIND.#x
+          name: worktree.metadata.name
+        }
+        wait: true
+      }
+    }
+    configKustomization: KUSTOMIZATION_1.#x & {
+      apiVersion: "kustomize.toolkit.fluxcd.io/v1"
+      kind:       KUSTOMIZATIONKIND.#x
+      metadata: {
+        name:      #workload.metadata.name + "-config"
+        namespace: #workload.metadata.namespace
+      }
+      spec: {
+        dependsOn: [{
+          name:      kustomization.metadata.name
+          namespace: kustomization.metadata.namespace
+        }]
+        interval:      "15m"
+        retryInterval: "60s"
         kubeConfig: secretRef: name: #cluster.metadata.name + "-kubeconfig"
+        path:  "./20-config"
         prune: true
         sourceRef: {
           kind: GITREPOSITORYKIND.#x
-          name: #workload.metadata.name
+          name: worktree.metadata.name
         }
+        wait: true
       }
     }
-    helmRepository: HELMREPOSITORY.#x & {
+    _helmRepository: HELMREPOSITORY.#x & {
       apiVersion: "source.toolkit.fluxcd.io/v1"
       kind:       HELMREPOSITORYKIND.#x
       metadata: {
@@ -168,7 +235,7 @@ spec:
         }
       }
     }
-    helmRelease: HELMRELEASE.#x & {
+    _helmRelease: HELMRELEASE.#x & {
       apiVersion: "helm.toolkit.fluxcd.io/v2"
       kind:       HELMRELEASEKIND.#x
       metadata: {
@@ -179,8 +246,8 @@ spec:
         chart: spec: {
           chart: #workload.spec.input.chart
           sourceRef: {
-            kind: helmRepository.kind
-            name: helmRepository.metadata.name
+            kind: _helmRepository.kind
+            name: _helmRepository.metadata.name
           }
           version: #workload.spec.input.version
         }
