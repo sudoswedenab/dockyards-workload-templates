@@ -28,6 +28,7 @@ resources:
 - workloadtemplate_helmchart.yaml
 - workloadtemplate_ingressnginx.yaml
 - workloadtemplate_kite.yaml
+- workloadtemplate_nvidiadeviceplugin.yaml
 - workloadtemplate_openebsdynamiclocalpvprovisioner.yaml
 - workloadtemplate_openstackcindercsi.yaml
 - workloadtemplate_openstackcloudcontrollermanager.yaml
