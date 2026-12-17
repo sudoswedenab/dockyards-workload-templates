@@ -23,6 +23,14 @@ import (
 	values?: [string]: _
 	namespaceLabels: {[key=string]: string} | *{}
 
+	// RuntimeClass created in the workload cluster. It is part of the prereqs
+	// stage, since the chart's pods reference it and the HelmRelease would
+	// otherwise never become ready.
+	runtimeClass?: {
+		name!:    string & !=""
+		handler!: string & !=""
+	}
+
 	// Extra manifests to apply in the same workload. Values are raw YAML.
 	additionalResources: {
 		[filename=string]:     string
@@ -45,10 +53,20 @@ _namespace: corev1.#Namespace & {
 	}
 }
 
-// Stage 1 (prereqs): namespace.
+_runtimeClass: {
+	apiVersion: "node.k8s.io/v1"
+	kind:       "RuntimeClass"
+	metadata: name: #workload.spec.input.runtimeClass.name
+	handler: #workload.spec.input.runtimeClass.handler
+}
+
+// Stage 1 (prereqs): namespace and RuntimeClass.
 _prereqsKustomization: kustomize.#Kustomization & {
 	resources: [
 		"namespace.yaml",
+		if #workload.spec.input.runtimeClass != _|_ {
+			"runtimeclass.yaml"
+		},
 	]
 }
 
@@ -84,6 +102,9 @@ worktree: dockyardsv1.#Worktree & {
 	spec: files: {
 		"00-prereqs/kustomization.yaml":                '\(yaml.Marshal(_prereqsKustomization))'
 		"00-prereqs/namespace.yaml":                    '\(yaml.Marshal(_namespace))'
+		if #workload.spec.input.runtimeClass != _|_ {
+			"00-prereqs/runtimeclass.yaml": '\(yaml.Marshal(_runtimeClass))'
+		}
 		"10-nvidia-device-plugin/kustomization.yaml":  '\(yaml.Marshal(_mainKustomization))'
 		"10-nvidia-device-plugin/helmrepository.yaml": '\(yaml.Marshal(_helmRepository))'
 		"10-nvidia-device-plugin/helmrelease.yaml":    '\(yaml.Marshal(_helmRelease))'
