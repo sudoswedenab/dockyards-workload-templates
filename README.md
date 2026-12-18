@@ -106,6 +106,41 @@ Policy selection and actual enforcement remain the responsibility of the
 caller and the installed CNI. Acceptance of a policy does not imply that the
 installed pyroute2-cni version supports all its features.
 
+## pyroute2 CNI sources
+
+By default the `pyroute2-cni` template installs the upstream manifests from the
+GitHub repository `svinota/pyroute2-cni` using a Flux `GitRepository`. For
+environments without access to GitHub, set `spec.input.url` to an `oci://` URL
+to use a Flux `OCIRepository` instead. The artifact must contain the upstream
+`./kubernetes` directory (`./kubernetes/crds/<version>` and
+`./kubernetes/releases/<version>`), which
+[`dockyards-pyroute2-cni`](https://github.com/sudoswedenab/dockyards-pyroute2-cni)
+publishes with `hack/publish-manifests.sh`. `pathCRDs` and `pathRelease` work as
+for Git.
+
+```yaml
+url: oci://registry.example.com/team/pyroute2-cni-manifests
+ref:
+  tag: main-crds0.5-adv-364f496b
+secretRef:
+  name: credential-registry-pull
+pathCRDs: ./kubernetes/crds/0.5
+pathRelease: ./kubernetes/releases/adv
+```
+
+- `ref` accepts `tag`, `semver`, `semverFilter` or `digest` for OCI, and
+  `branch`, `tag`, `semver`, `name` or `commit` for Git. There is no default for
+  OCI: an `oci://` URL without a valid `ref` is rejected.
+- `secretRef` names a Secret in the workload namespace. For OCI it must be of
+  type `kubernetes.io/dockerconfigjson`. `proxySecretRef`, `serviceAccountName`,
+  `interval` and `timeout` also apply. `provider` accepts `generic` and `azure`
+  for OCI.
+- `recurseSubmodules` and `sparseCheckout` are Git only and ignored for OCI.
+- Only the CRDs and release stages change source. The `<workload>-config` stage
+  still reads the internal Worktree.
+- The manifests reference container images by their upstream names. The OCI
+  artifact does not mirror them.
+
 ## ExternalDNS (RFC 2136)
 
 The `external-dns-rfc2136` template installs the upstream ExternalDNS Helm chart

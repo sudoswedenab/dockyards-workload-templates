@@ -2,6 +2,7 @@ package template
 
 import (
 	"encoding/yaml"
+	"strings"
 
 	"github.com/fluxcd/pkg/apis/meta"
 
@@ -15,8 +16,15 @@ import (
 )
 
 #Input: {
-	url: string & =~"^(http?s|ssh)://.*$" | *"https://github.com/svinota/pyroute2-cni.git"
-	ref: #Ref | *{branch: "main"}
+	// Source of the upstream manifests. An https:// or ssh:// url is a Git
+	// repository (GitRepository). An oci:// url is a Flux OCI artifact
+	// (OCIRepository) that contains the upstream ./kubernetes directory, for
+	// example one published to a local registry.
+	url: string & =~"^(https?|ssh|oci)://.*$" | *"https://github.com/svinota/pyroute2-cni.git"
+	// Git accepts branch, tag, semver, name or commit. OCI accepts tag, semver,
+	// semverFilter or digest and has no default: an oci:// url requires an
+	// explicit ref.
+	ref: #Ref | #OCIRef | *{branch: "main"}
 	pathCRDs:    string | *"./kubernetes/crds/0.3"
 	pathRelease: string | *"./kubernetes/releases/dev"
 	interval:    string & =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$" | *"5m"
@@ -37,6 +45,7 @@ import (
 	// default.
 	ipsecPolicies: [...#IPSecPolicy] | *[]
 
+	// Git only, ignored for oci:// urls.
 	// This is an optional field to enable the initialization of all
 	// submodules within the cloned Git repository, using their default settings.
 	// This option defaults to false.
@@ -44,18 +53,22 @@ import (
 
 	// An optional field that allows specifying an OIDC provider used for authentication purposes
 	// When provider is not specified, it defaults to generic indicating that mechanisms using
-	// secretRef are used for authentication.
+	// secretRef are used for authentication. "github" is Git only; oci:// urls
+	// accept "generic" and "azure".
 	provider: ("generic" | "azure" | "github") | *"generic"
 
+	// Git only, ignored for oci:// urls.
 	// This is an optional field to specify list of directories to checkout when cloning the repository.
 	// If specified, only the specified directory contents will be present
 	// in the artifact produced for this repository.
 	sparseCheckout?: [...string]
 
-	// This is the name of the secret used to specify git authentication.
+	// This is the name of the secret used to specify git or registry authentication.
 	// It will have to be created manually following the flux format.
 	// The secret is stored in the workload cluster namespace in the management cluster.
+	// For oci:// urls it must be of type kubernetes.io/dockerconfigjson.
 	// See: https://fluxcd.io/flux/components/source/gitrepositories/#secret-reference
+	// and https://fluxcd.io/flux/components/source/ocirepositories/#secret-reference
 	secretRef?: null | meta.#LocalObjectReference
 
 	// This is the name of the secret used to specify the proxy settings for the git repository.
@@ -72,6 +85,12 @@ import (
 }
 
 #Ref: {branch: string} | {tag: string} | {semver: string} | {name: string} | {commit: string}
+
+#OCIRef: {tag: string} | {semver: string} | {semverFilter: string} | {digest: string}
+
+#OCIProvider: "generic" | "azure"
+
+_isOCI: strings.HasPrefix(#workload.spec.input.url, "oci://")
 
 #NetworkPolicy: networkingv1.#NetworkPolicy & {
 	apiVersion: "networking.k8s.io/v1"
@@ -131,37 +150,78 @@ _policiesNamespace: corev1.#Namespace & {
 #workload: dockyardsv1.#Workload
 #workload: spec: input: #Input
 
-gitRepository: sourcev1.#GitRepository & {
-	apiVersion: "source.toolkit.fluxcd.io/v1"
-	kind:       sourcev1.#GitRepositoryKind
-	metadata: {
-		name:      #workload.metadata.name
-		namespace: #workload.metadata.namespace
-	}
-	spec: {
-		url:      #workload.spec.input.url
-		provider: #workload.spec.input.provider
-		interval: #workload.spec.input.interval
-		if #workload.spec.input.timeout != _|_ {
-			timeout: #workload.spec.input.timeout
+if !_isOCI {
+	gitRepository: sourcev1.#GitRepository & {
+		apiVersion: "source.toolkit.fluxcd.io/v1"
+		kind:       sourcev1.#GitRepositoryKind
+		metadata: {
+			name:      #workload.metadata.name
+			namespace: #workload.metadata.namespace
 		}
-		recurseSubmodules: #workload.spec.input.recurseSubmodules
-		if #workload.spec.input.sparseCheckout != _|_ {
-			sparseCheckout: #workload.spec.input.sparseCheckout
-		}
-		ref: {
-			#workload.spec.input.ref
-		}
+		spec: {
+			url:      #workload.spec.input.url
+			provider: #workload.spec.input.provider
+			interval: #workload.spec.input.interval
+			if #workload.spec.input.timeout != _|_ {
+				timeout: #workload.spec.input.timeout
+			}
+			recurseSubmodules: #workload.spec.input.recurseSubmodules
+			if #workload.spec.input.sparseCheckout != _|_ {
+				sparseCheckout: #workload.spec.input.sparseCheckout
+			}
+			ref: #Ref & #workload.spec.input.ref
 
-		if #workload.spec.input.secretRef != _|_ {
-			secretRef: #workload.spec.input.secretRef
+			if #workload.spec.input.secretRef != _|_ {
+				secretRef: #workload.spec.input.secretRef
+			}
+			if #workload.spec.input.proxySecretRef != _|_ {
+				proxySecretRef: #workload.spec.input.proxySecretRef
+			}
+			if #workload.spec.input.serviceAccountName != _|_ {
+				serviceAccountName: #workload.spec.input.serviceAccountName
+			}
 		}
-		if #workload.spec.input.proxySecretRef != _|_ {
-			proxySecretRef: #workload.spec.input.proxySecretRef
+	}
+}
+
+if _isOCI {
+	ociRepository: sourcev1.#OCIRepository & {
+		apiVersion: "source.toolkit.fluxcd.io/v1"
+		kind:       sourcev1.#OCIRepositoryKind
+		metadata: {
+			name:      #workload.metadata.name
+			namespace: #workload.metadata.namespace
 		}
-		if #workload.spec.input.serviceAccountName != _|_ {
-			serviceAccountName: #workload.spec.input.serviceAccountName
+		spec: {
+			url:      #workload.spec.input.url
+			interval: #workload.spec.input.interval
+			if #workload.spec.input.timeout != _|_ {
+				timeout: #workload.spec.input.timeout
+			}
+			provider: #OCIProvider & #workload.spec.input.provider
+			ref:      #OCIRef & #workload.spec.input.ref
+
+			if #workload.spec.input.secretRef != _|_ {
+				secretRef: #workload.spec.input.secretRef
+			}
+			if #workload.spec.input.proxySecretRef != _|_ {
+				proxySecretRef: #workload.spec.input.proxySecretRef
+			}
+			if #workload.spec.input.serviceAccountName != _|_ {
+				serviceAccountName: #workload.spec.input.serviceAccountName.name
+			}
 		}
+	}
+}
+
+// The upstream source that the CRDs and release Kustomizations read from.
+_source: {
+	name: #workload.metadata.name
+	if _isOCI {
+		kind: sourcev1.#OCIRepositoryKind
+	}
+	if !_isOCI {
+		kind: sourcev1.#GitRepositoryKind
 	}
 }
 
@@ -183,8 +243,8 @@ crdsKustomization: kustomizev1.#Kustomization & {
 		path:          #workload.spec.input.pathCRDs
 		retryInterval: "1m"
 		sourceRef: {
-			kind: gitRepository.kind
-			name: gitRepository.metadata.name
+			kind: _source.kind
+			name: _source.name
 		}
 	}
 }
@@ -211,13 +271,13 @@ releaseKustomization: kustomizev1.#Kustomization & {
 		wait:          true
 		retryInterval: "1m"
 		sourceRef: {
-			kind: gitRepository.kind
-			name: gitRepository.metadata.name
+			kind: _source.kind
+			name: _source.name
 		}
 	}
 }
 
-// Keep the configuration source separate from the upstream GitRepository.
+// Keep the configuration source separate from the upstream source.
 // Always emit an explicit resource list, including when empty, so removing all
 // policies still lets Flux reconcile and prune its previous inventory.
 _configKustomization: kustomize.#Kustomization & {
